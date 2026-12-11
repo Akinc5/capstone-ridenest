@@ -34,3 +34,6 @@ jobs:
           print('HTTP walkthrough passed')
           PY
       - run: node --check demo/app.js
+      - run: python -m pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python demo/browser_check.py
