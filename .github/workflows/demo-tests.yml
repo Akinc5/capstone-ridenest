@@ -1,0 +1,36 @@
+name: Local walkthrough checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest discover -s demo -p 'test_*.py' -v
+      - run: |
+          python demo/server.py --port 8767 > /tmp/ridenest.log 2>&1 &
+          PID=$!
+          trap 'kill $PID' EXIT
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8767/ | grep -q 'Support conversation'
+          python - <<'PY'
+          import json, urllib.request
+          base = 'http://127.0.0.1:8767'
+          def post(path, payload):
+              req = urllib.request.Request(base+path, data=json.dumps(payload).encode(), headers={'Content-Type':'application/json'})
+              return json.load(urllib.request.urlopen(req))
+          token = post('/api/start', {})['session']
+          def act(action, **fields):
+              return post('/api/action', dict(session=token, action=action, **fields))
+          act('verify', rider_id='RN4001', dob='2000-04-12', last4='4101')
+          act('intent', intent='fare')
+          assert act('ride', ride_id='R401')['phase']=='confirm'
+          result = act('confirm', yes=True)
+          assert result['quote']['credit_quote_rupees']==500
+          assert result['handoff']['destination']=='fleet'
+          print('HTTP walkthrough passed')
+          PY
+      - run: node --check demo/app.js
